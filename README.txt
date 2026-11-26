@@ -20,6 +20,12 @@ UPDATING
 - GitHub Pages republishes in a minute or two; the installed app picks up the
   update the next time it opens with internet.
 
+MODES
+- Name on a model: add names to your own STL/3MF tags and ornaments.
+- Keychain builder: pick a ball or paw, type names, and the base is generated to
+  match. Prints face up; base, object, details and name each get a filament.
+  Object artwork lives in kc-art.js (also built into index.html).
+
 FILES
 - index.html            the whole tool (three.js, opentype.js, JSZip from CDNs)
 - manifest.webmanifest  app name, icons, colours for installing
