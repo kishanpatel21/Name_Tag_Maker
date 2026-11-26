@@ -38,9 +38,9 @@ const KC_ART=(()=>{
       const pick=(pg,tgt)=>pg.reduce((b,p)=>Math.hypot(p[0]-tgt[0],p[1]-tgt[1])<Math.hypot(b[0]-tgt[0],b[1]-tgt[1])?p:b);
       const a=pick(o.pg,[orr*Math.cos(rad(n.th)),orr*Math.sin(rad(n.th))]), b=pick(n.pg,[orr*Math.cos(rad(o.th)),orr*Math.sin(rad(o.th))]);
       lines.push([a,b]); const m=[(a[0]+b[0])/2,(a[1]+b[1])/2], th=o.th+36; lines.push([m,[1.3*R*Math.cos(rad(th)),1.3*R*Math.sin(rad(th))]]); }
-    /* black pentagons as their own raised part, inset so a thin seam still shows around them */
-    const inset=0.62*s, pents=[ngon(0,0,pr-inset,5,90), ...outer.map(o=>ngon(orr*Math.cos(rad(o.th)),orr*Math.sin(rad(o.th)),por-inset,5,o.th+180))];
-    return {outline:[circ(0,0,R)], main:{add:[circ(0,0,R)],sub,subStrokes:lines.map(pts=>({pts,w:s}))}, detail:{add:pents,addStrokes:[]}}; }
+    /* everything in the ball that is not a white panel (pentagons and seams) is one raised black part,
+       so the ball looks right on any base colour */
+    return {outline:[circ(0,0,R)], main:{add:[circ(0,0,R)],sub,subStrokes:lines.map(pts=>({pts,w:s}))}, detail:{add:[],addStrokes:[]}, fillRest:true}; }
 
   function pickleball(D){ const R=D/2, sub=[circ(0,0,0.13*R,40)];
     for(let k=0;k<6;k++){ const a=rad(90+60*k); sub.push(circ(0.47*R*Math.cos(a),0.47*R*Math.sin(a),0.11*R,40)); }
@@ -66,7 +66,7 @@ const KC_ART=(()=>{
     basketball:{label:'Basketball',make:basketball,detail:null},
     baseball:{label:'Baseball',make:baseball,detail:'Stitches'},
     softball:{label:'Softball',make:softball,detail:'Stitches'},
-    soccer:{label:'Soccer ball',make:soccer,detail:'Pentagons',roles:{main:3,detail:1},thumb:{main:'#F4F1E8',detail:'#2B2B2B'}},
+    soccer:{label:'Soccer ball',make:soccer,detail:'Pentagons + seams',roles:{main:3,detail:1},thumb:{main:'#F4F1E8',detail:'#2B2B2B'}},
     football:{label:'Football',make:football,detail:'Laces'},
     pickleball:{label:'Pickleball',make:pickleball,detail:null},
     paw:{label:'Dog paw',make:paw,detail:null},
