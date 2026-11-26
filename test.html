@@ -313,14 +313,14 @@ const KC_ART=(()=>{
   const baseball=(D,s)=>stitched(D,s,{c:1.22,r:0.9,n:11,span:62,a:0.09,b:0.055,tilt:-20});
   const softball=(D,s)=>stitched(D,s,{c:1.2,r:0.88,n:8,span:58,a:0.12,b:0.07,tilt:-20});
 
-  function soccer(D,s){ const R=D/2, pr=0.3*R, orr=1.0*R, por=0.38*R, sub=[], lines=[];
+  function soccer(D,s){ const R=D/2, pr=0.26*R, orr=0.84*R, por=0.29*R, sub=[], lines=[];
     sub.push(ngon(0,0,pr,5,90));
     const outer=[]; for(let k=0;k<5;k++){ const th=90+72*k, cx=orr*Math.cos(rad(th)), cy=orr*Math.sin(rad(th)); const pg=ngon(cx,cy,por,5,th+180); outer.push({th,pg}); sub.push(pg); }
     for(let k=0;k<5;k++){ const o=outer[k], n=outer[(k+1)%5];
       const cv=[pr*Math.cos(rad(o.th)),pr*Math.sin(rad(o.th))]; lines.push([cv,o.pg[0]]);
       const pick=(pg,tgt)=>pg.reduce((b,p)=>Math.hypot(p[0]-tgt[0],p[1]-tgt[1])<Math.hypot(b[0]-tgt[0],b[1]-tgt[1])?p:b);
       const a=pick(o.pg,[orr*Math.cos(rad(n.th)),orr*Math.sin(rad(n.th))]), b=pick(n.pg,[orr*Math.cos(rad(o.th)),orr*Math.sin(rad(o.th))]);
-      lines.push([a,b]); }
+      lines.push([a,b]); const m=[(a[0]+b[0])/2,(a[1]+b[1])/2], th=o.th+36; lines.push([m,[1.3*R*Math.cos(rad(th)),1.3*R*Math.sin(rad(th))]]); }
     return {outline:[circ(0,0,R)], main:{add:[circ(0,0,R)],sub,subStrokes:lines.map(pts=>({pts,w:s}))}, detail:null}; }
 
   function pickleball(D){ const R=D/2, sub=[circ(0,0,0.13*R,40)];
