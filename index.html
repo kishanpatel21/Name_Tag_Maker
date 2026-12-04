@@ -96,6 +96,8 @@ input.maxed{opacity:.5;border-style:dashed}
 .modesw button{border:none;background:transparent;padding:6px 12px;font-size:13px}
 .modesw button[aria-pressed="true"]{background:var(--panel);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .modewrap{display:flex;flex-direction:column;gap:14px;flex:1 0 auto}
+.layerbar .chip{font-size:12.5px}
+.layerbar .add{border-style:dashed}
 .objgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .objbtn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font:600 11.5px var(--f-body)}
 .objbtn canvas{width:44px;height:44px}
@@ -110,7 +112,7 @@ body[data-mode="kc"] #dims,body[data-mode="kc"] #check,body[data-mode="kc"] .hud
 <div class="top">
   <h1>Name Tag Maker</h1>
   <div class="modesw" role="group" aria-label="Mode"><button id="modeNameBtn" type="button" aria-pressed="true">Name on a model</button><button id="modeKcBtn" type="button" aria-pressed="false">Keychain builder</button></div>
-  <div class="topbar"><button class="small" id="undo" type="button" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button><button class="small" id="redo" type="button" title="Redo (Ctrl+Y)" disabled>&#8631; Redo</button></div>
+  <div class="topbar"><button class="small" id="undo" type="button" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button><button class="small" id="redo" type="button" title="Redo (Ctrl+Y)" disabled>&#8631; Redo</button><button class="small" id="clearPlate" type="button" title="Take the model and all texts off the plate to start a new project. Your saved models and fonts stay in the list. Ctrl+Z brings it back.">Clear plate</button></div>
 </div>
 
 <div class="app">
@@ -127,9 +129,11 @@ body[data-mode="kc"] #dims,body[data-mode="kc"] #check,body[data-mode="kc"] .hud
     </section>
 
     <section class="step">
-      <h2>2 · Names <span class="hint">one per line, " / " = 2 lines</span></h2>
-      <textarea id="names" spellcheck="false" aria-label="Names, one per line" placeholder="Emma&#10;Noah&#10;Liam / Patel"></textarea>
-      <div class="chips" id="chips" aria-label="Preview name"></div>
+      <h2>2 · Text <span class="hint">one per line, " / " = 2 lines</span></h2>
+      <div class="btnrow layerbar" id="layerBar" role="group" aria-label="Texts on this model"></div>
+      <textarea id="names" spellcheck="false" aria-label="Text, one per line" placeholder="Emma&#10;Noah&#10;Liam / Patel"></textarea>
+      <p class="hint" id="layerHint" hidden>Font, size and position below are for the selected text. Several lines: line 1 of every text goes in file 1, line 2 in file 2, and so on. A text with one line goes in every file.</p>
+      <div class="chips" id="chips" aria-label="Preview"></div>
     </section>
 
     <section class="step">
@@ -486,10 +490,11 @@ for(const [name,val] of await IDB.all('models')){ try{
   else if(val&&val.parts) models.set(name,{name,parts:val.parts,geom:partsGeom(val.parts.map(p=>p.buf))});
   else models.set(name,{name,buf:val,geom:loader.parse(val)}); }catch(e){} }
 const presets=new Map(await IDB.all('presets'));
-let modelMesh=null, textMesh=null, cur=LS.get('model','__sample'); if(!models.has(cur)) cur='__sample';
+let modelMesh=null, textMesh=null, otherMeshes=[], cur=LS.get('model','__sample'); if(cur==='__empty') cur=null; else if(!models.has(cur)) cur='__sample';
 function refreshModels(){ const ms=$('modelSel'); ms.innerHTML='';
-  for(const [id,m] of models){const o=document.createElement('option');o.value=id;o.textContent=m.name;ms.appendChild(o);} ms.value=cur;
-  $('delModel').hidden=(cur==='__sample'); }
+  if(!cur){ const o=document.createElement('option'); o.value='__none'; o.textContent='Empty plate: pick a model'; o.disabled=true; ms.appendChild(o); }
+  for(const [id,m] of models){const o=document.createElement('option');o.value=id;o.textContent=m.name;ms.appendChild(o);} ms.value=cur||'__none';
+  $('delModel').hidden=(!cur||cur==='__sample'); }
 $('modelFile').addEventListener('change',async e=>{ let last=null;
   for(const f of e.target.files){ try{ const buf=await f.arrayBuffer();
       if(/\.3mf$/i.test(f.name)){ const parts=await parse3mf(buf); const name=f.name.replace(/\.3mf$/i,'');
@@ -498,14 +503,14 @@ $('modelFile').addEventListener('change',async e=>{ let last=null;
       models.set(name,{name,buf,geom}); await IDB.put('models',name,buf); last=name; say('Added model: '+name,'ok');
     }catch(err){ say('Could not read '+f.name+'. Use an STL or a 3MF file.','err'); } }
   e.target.value=''; if(last) selectModel(last); });
-$('modelSel').addEventListener('change',e=>selectModel(e.target.value));
+$('modelSel').addEventListener('change',e=>{ if(models.has(e.target.value)) selectModel(e.target.value); });
 $('partsFile').addEventListener('change',async e=>{ const fs=[...e.target.files]; e.target.value=''; if(!fs.length) return;
   try{ const parts=[]; for(const f of fs) parts.push({file:f.name,buf:await f.arrayBuffer()});
     const stems=fs.map(f=>f.name.replace(/\.stl$/i,'')); let pre=stems[0]; for(const st of stems){ while(!st.startsWith(pre)) pre=pre.slice(0,-1); }
     const name=(pre.replace(/[_\-\s]+$/,'')||stems[0])+' (multi-part)';
     models.set(name,{name,parts,geom:partsGeom(parts.map(p=>p.buf))}); await IDB.put('models',name,{parts}); say('Added '+name+' with '+parts.length+' parts','ok'); selectModel(name);
   }catch(err){ say('Could not read those STL files.','err'); } });
-$('delModel').addEventListener('click',async()=>{ if(cur==='__sample') return; const n=cur;
+$('delModel').addEventListener('click',async()=>{ if(!cur||cur==='__sample') return; const n=cur;
   if($('delModel').dataset.confirm!=='1'){ $('delModel').dataset.confirm='1'; $('delModel').textContent='Click again to remove'; setTimeout(()=>{$('delModel').dataset.confirm='';$('delModel').textContent='Remove';},3000); return; }
   models.delete(n); await IDB.del('models',n); $('delModel').dataset.confirm=''; $('delModel').textContent='Remove'; selectModel('__sample'); say('Removed '+n,'ok'); });
 
@@ -545,7 +550,7 @@ function showRegion(m,r){ if(hoverReg===r) return; clearHover(); hoverReg=r; con
   $('areaInfo').textContent=`Click to use this area: ${(b.maxx-b.minx).toFixed(1)} × ${(b.maxy-b.miny).toFixed(1)} mm`; }
 function showDot(p){ if(!hoverDot){ hoverDot=new THREE.Mesh(new THREE.SphereGeometry(0.7,16,12),new THREE.MeshBasicMaterial({color:0xE0218A,depthTest:false})); hoverDot.renderOrder=6; scene.add(hoverDot);} hoverDot.position.set(p.x,p.y,p.z+0.1); }
 let hovPending=null;
-canvas.addEventListener('pointermove',e=>{ if(!pickMode||e.buttons) return; hovPending=e; requestAnimationFrame(()=>{ const ev=hovPending; if(!ev) return; hovPending=null;
+canvas.addEventListener('pointermove',e=>{ if(!pickMode||e.buttons||!modelMesh) return; hovPending=e; requestAnimationFrame(()=>{ const ev=hovPending; if(!ev) return; hovPending=null;
   const r=canvas.getBoundingClientRect(); const v=new THREE.Vector2(((ev.clientX-r.left)/r.width)*2-1,-((ev.clientY-r.top)/r.height)*2+1);
   ray.setFromCamera(v,camera); const hit=ray.intersectObject(modelMesh,false)[0]; const m=models.get(cur);
   if(!hit){ if(pickMode==='region'){ clearHover(); $('areaInfo').textContent='Move over the tag.'; } return; }
@@ -563,7 +568,7 @@ function drawArea(){ if(areaLine){scene.remove(areaLine);areaLine.geometry.dispo
   $('areaInfo').textContent=`Area ${(area.maxx-area.minx).toFixed(1)} × ${(area.maxy-area.miny).toFixed(1)} mm, centre ${((area.minx+area.maxx)/2).toFixed(2)}, ${((area.miny+area.maxy)/2).toFixed(2)}`;
   $('maxW').disabled=true; }
 function centreOnArea(){ if(area) writeP({px:(area.minx+area.maxx)/2,py:(area.miny+area.maxy)/2}); }
-function setPick(mode){ pickMode=mode; corner1=null; canvas.style.cursor=mode?'crosshair':''; if(!mode){ clearHover(); }
+function setPick(mode){ if(mode&&!modelMesh){ say('Pick a model first.','err'); mode=null; } pickMode=mode; corner1=null; canvas.style.cursor=mode?'crosshair':''; if(!mode){ clearHover(); }
   $('pickArea').setAttribute('aria-pressed',mode==='region'); $('drawArea').setAttribute('aria-pressed',mode==='corner1'||mode==='corner2'); $('placeClick').setAttribute('aria-pressed',mode==='place');
   if(mode==='region') say('Click inside the box where the name goes. Esc to cancel.'); else if(mode==='corner1') say('Click the first corner of the name area. Esc to cancel.'); else if(mode==='place') say('Click on the tag where the name should go. Esc to cancel.'); }
 $('pickArea').addEventListener('click',()=>setPick(pickMode==='region'?null:'region'));
@@ -572,7 +577,8 @@ $('drawArea').addEventListener('click',()=>setPick(pickMode==='corner1'||pickMod
 $('clearArea').addEventListener('click',()=>{ area=null; drawArea(); rebuild(); say(''); commit(); });
 function readP(){ for(const f of FIELDS) P[f]=parseFloat($(f).value)||0; }
 function writeP(o){ for(const f of FIELDS) if(o[f]!=null) $(f).value=+(+o[f]).toFixed(2); }
-function selectModel(id){ cur=id; LS.set('model',id); refreshModels(); const m=models.get(id);
+function selectModel(id){ const keep=layers.map((L,i)=>i===active?$('names').value:(L?L.text:''));
+  cur=id; LS.set('model',id); refreshModels(); const m=models.get(id);
   if(modelMesh){scene.remove(modelMesh);}
   m.geom.computeBoundingBox(); if(!m.geom.attributes.normal) m.geom.computeVertexNormals();
   modelMesh=new THREE.Mesh(m.geom,m.colored?colMat:tagMat); scene.add(modelMesh);
@@ -585,17 +591,21 @@ function selectModel(id){ cur=id; LS.set('model',id); refreshModels(); const m=m
   area=pr&&pr.area?pr.area:null; setPick(null);
   if(pr){ writeP({px:pr.x??c.x,py:pr.y??c.y,height:pr.height,maxW:pr.maxW,depth:pr.depth,spacing:pr.spacing,lineGap:pr.lineGap,rot:pr.rot,margin:pr.margin}); }
   else writeP({px:c.x,py:c.y,maxW:Math.max(10,Math.round(sz.x*0.7))});
-  drawArea(); $('nameExt').value=(pr&&pr.nameExt)||(m.parts?'3':'2'); if(typeof updateBtn==='function') try{updateBtn();}catch(e){}
+  drawArea(); $('nameExt').value=(pr&&pr.nameExt)||(m.parts?'3':'2');
+  if(pr&&pr.layers&&pr.layers.length>1){ layers=pr.layers.map((l,i)=>({text:keep[i]||'',font:l.font,area:l.area?{...l.area}:null,f:{...l.f}})); loadLayer(0,true); }
+  if(typeof updateBtn==='function') try{updateBtn();}catch(e){}
   viewMode='3d'; markView(); rebuild(); commit(); }
-$('centre').addEventListener('click',()=>{ if(area) centreOnArea(); else { const c=modelMesh.geometry.boundingBox.getCenter(new THREE.Vector3()); writeP({px:c.x,py:c.y}); } rebuild(); commit(); });
-$('savePreset').addEventListener('click',async()=>{ readP(); const pr={x:P.px,y:P.py,height:P.height,maxW:P.maxW,depth:P.depth,spacing:P.spacing,lineGap:P.lineGap,rot:P.rot,margin:P.margin,font:$('fontSel').value,area};
+$('centre').addEventListener('click',()=>{ if(!modelMesh) return; if(area) centreOnArea(); else { const c=modelMesh.geometry.boundingBox.getCenter(new THREE.Vector3()); writeP({px:c.x,py:c.y}); } rebuild(); commit(); });
+$('savePreset').addEventListener('click',async()=>{ if(!cur){ say('Pick a model first.','err'); return; } saveActive(); const L0=layers[0], f0=k=>parseFloat(L0.f[k])||0;
+  const pr={x:f0('px'),y:f0('py'),height:f0('height'),maxW:f0('maxW'),depth:f0('depth'),spacing:f0('spacing'),lineGap:f0('lineGap'),rot:f0('rot'),margin:f0('margin'),font:L0.font,area:L0.area,nameExt:$('nameExt').value};
+  if(layers.length>1) pr.layers=layers.map(L=>({font:L.font,area:L.area,f:{...L.f}}));
   presets.set(cur,pr); const ok=await IDB.put('presets',cur,pr); say(ok===null?'Saved for this session (this browser is not keeping data).':'Saved. This tag will open with these settings next time.','ok'); });
 document.querySelectorAll('[data-n]').forEach(b=>b.addEventListener('click',()=>{ const [dx,dy]=b.dataset.n.split(',').map(Number); readP(); writeP({px:P.px+dx*0.5,py:P.py+dy*0.5}); rebuild(); commit(); }));
 
 /* click to place */
 let down=null;
 canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];});
-canvas.addEventListener('pointerup',e=>{ if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4) return; down=null;
+canvas.addEventListener('pointerup',e=>{ if(!modelMesh) return; if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4) return; down=null;
   const r=canvas.getBoundingClientRect(); const v=new THREE.Vector2(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);
   ray.setFromCamera(v,camera); const hit=ray.intersectObject(modelMesh,false)[0];
   if(!hit){ return; } const m=models.get(cur);
@@ -634,7 +644,7 @@ function lineShapes(font,text,fontSize,spacing){ const shapes=[]; let x=0; const
   return shapes; }
 function capHeight(font){ const os2=font.tables.os2; if(os2&&os2.sCapHeight) return os2.sCapHeight/font.unitsPerEm;
   const g=font.charToGlyph('H'); const bb=g.getBoundingBox(); return (bb.y2-bb.y1)/font.unitsPerEm||0.7; }
-function buildText(name){ readP(); const font=fonts.get($('fontSel').value).font; const lines=name.split(/\s*\/\s*/).filter(Boolean);
+function buildText(name,ctx){ ctx=ctx||layerCtx(active); const P=ctx.P, area=ctx.area; const font=(fonts.get(ctx.font)||fonts.get($('fontSel').value)).font; const lines=name.split(/\s*\/\s*/).filter(Boolean);
   if(!lines.length) return null;
   let fontSize=P.height/capHeight(font); const lineH=P.height+P.lineGap;
   const geos=[]; let scale=1;
@@ -657,23 +667,72 @@ function buildText(name){ readP(); const font=fonts.get($('fontSel').value).font
 
 /* ---------- names ---------- */
 let names=[], pv=0;
-function parseNames(){ names=$('names').value.split('\n').map(s=>s.trim()).filter(Boolean); if(pv>=names.length) pv=0;
+function parseNames(){ const k=jobCount(); names=[]; for(let j=0;j<k;j++) names.push(layers.map((_,i)=>jobText(i,j)).filter(Boolean).join(' · ')); if(pv>=names.length) pv=0;
   const ch=$('chips'); ch.innerHTML='';
   names.forEach((n,i)=>{ const b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=n; b.setAttribute('aria-pressed',i===pv);
     b.addEventListener('click',()=>{pv=i;parseNames();rebuild();}); ch.appendChild(b); }); }
 let t=null;
 function rebuild(){ clearTimeout(t); t=setTimeout(doRebuild,60); }
 function doRebuild(){ if(textMesh){scene.remove(textMesh);textMesh.geometry.dispose();textMesh=null;}
-  $('legendFont').textContent=$('fontSel').value;
-  if(!names.length){ $('dims').textContent='Type a name to start'; $('check').hidden=true; fitLimit(null); clearGuides(); return; }
-  try{ const r=buildText(names[pv]); if(!r){ $('dims').textContent='No printable letters in this name'; return; }
+  for(const o of otherMeshes){ scene.remove(o); o.geometry.dispose(); } otherMeshes=[];
+  $('legendFont').textContent=$('fontSel').value; $('dims').classList.remove('warn');
+  if(!modelMesh){ $('dims').textContent='Empty plate: pick a model or add one'; $('check').hidden=true; fitLimit(null); clearGuides(); return; }
+  for(let i=0;i<layers.length;i++){ if(i===active) continue; const tx=jobText(i,pv); if(!tx) continue;
+    try{ const o=buildText(tx,layerCtx(i)); if(o){ const ms=new THREE.Mesh(o.geom,nameMat); scene.add(ms); otherMeshes.push(ms); } }catch(err){ console.error(err); } }
+  const mine=jobText(active,pv);
+  if(!mine){ $('dims').textContent=layers.length>1?`Type Text ${active+1} to start`:'Type a name to start'; $('check').hidden=true; fitLimit(null); clearGuides(); return; }
+  try{ const r=buildText(mine); if(!r){ $('dims').textContent='No printable letters in this text'; return; }
     textMesh=new THREE.Mesh(r.geom,nameMat); scene.add(textMesh);
     const d=$('dims'); d.textContent=`${r.w.toFixed(1)} × ${r.h.toFixed(1)} mm · letters ${r.cap.toFixed(1)} mm`+(r.scale<0.999?' · shrunk to fit':'');
     d.classList.toggle('warn',r.cap<4.5);
     if(r.cap<4.5) d.textContent+=' · small, may print poorly';
     fitLimit(r); scheduleCheck(r); if(viewMode==='side') drawGuides();
   }catch(err){ $('dims').textContent='This font could not draw the name'; console.error(err); } }
-['names'].forEach(id=>$(id).addEventListener('input',()=>{parseNames();rebuild();commitSoon();}));
+['names'].forEach(id=>$(id).addEventListener('input',()=>{parseNames();renderLayerBar();rebuild();commitSoon();}));
+
+/* ---------- several texts on one model (e.g. a number and a player name), each with its own font, size and position ---------- */
+const FDEF=Object.fromEntries(FIELDS.map(k=>[k,$(k).getAttribute('value')||'0']));
+let layers=[], active=0; /* layers[active] is the text shown in the panel; the others are stored here */
+function uiLayer(){ return {text:$('names').value,font:$('fontSel').value,area:area?{...area}:null,f:Object.fromEntries(FIELDS.map(k=>[k,$(k).value]))}; }
+function saveActive(){ layers[active]=uiLayer(); }
+function layerCtx(i){ if(i===active){ readP(); return {P:{...P},font:$('fontSel').value,area}; }
+  const L=layers[i], q={}; for(const k of FIELDS) q[k]=parseFloat(L.f[k])||0; return {P:q,font:L.font,area:L.area}; }
+function layerLines(i){ const t=i===active?$('names').value:((layers[i]&&layers[i].text)||''); return t.split('\n').map(s=>s.trim()).filter(Boolean); }
+function jobCount(){ let k=0; for(let i=0;i<Math.max(1,layers.length);i++) k=Math.max(k,layerLines(i).length); return k; }
+function jobText(i,j){ const l=layerLines(i); return l.length===1?l[0]:(l[j]||''); }
+function loadLayer(i,quiet){ active=i; const L=layers[i]; $('names').value=L.text;
+  if(L.font&&[...$('fontSel').options].some(o=>o.value===L.font)) $('fontSel').value=L.font;
+  area=L.area?{...L.area}:null; for(const k of FIELDS) if(L.f[k]!=null) $(k).value=L.f[k];
+  if(pickMode) setPick(null); drawArea(); parseNames(); renderLayerBar(); if(!quiet){ updateBtn(); rebuild(); } }
+function renderLayerBar(){ const bar=$('layerBar'); bar.innerHTML=''; const multi=layers.length>1;
+  $('layerHint').hidden=!multi; $('names').setAttribute('aria-label',multi?`Text ${active+1}, one per line`:'Text, one per line');
+  layers.forEach((L,i)=>{ const b=document.createElement('button'); b.type='button'; b.className='chip';
+    const first=layerLines(i)[0]||''; b.textContent=`Text ${i+1}`+(first?': '+(first.length>14?first.slice(0,14)+'…':first):'');
+    b.setAttribute('aria-pressed',i===active);
+    b.addEventListener('click',()=>{ if(i===active) return; saveActive(); loadLayer(i); commit(); $('names').focus(); });
+    bar.appendChild(b); });
+  const add=document.createElement('button'); add.type='button'; add.className='chip add'; add.textContent='+ Add text';
+  add.title='Add another text to this model, with its own font, size and position (e.g. a player name above a number)';
+  add.addEventListener('click',addLayer); bar.appendChild(add);
+  if(multi){ const rm=document.createElement('button'); rm.type='button'; rm.className='chip'; rm.id='delLayer'; rm.textContent=`Remove Text ${active+1}`;
+    rm.addEventListener('click',()=>{ if(rm.dataset.confirm!=='1'){ rm.dataset.confirm='1'; rm.textContent='Click again to remove'; setTimeout(()=>{ if(rm.isConnected){ rm.dataset.confirm=''; rm.textContent=`Remove Text ${active+1}`; } },3000); return; }
+      const gone=active; layers.splice(gone,1); loadLayer(Math.max(0,gone-1)); commit(); say(`Removed Text ${gone+1}. Ctrl+Z brings it back.`,'ok'); });
+    bar.appendChild(rm); } }
+function addLayer(){ saveActive(); const A=layers[active], h=parseFloat(A.f.height)||7, f={...A.f};
+  let cx=0, cy=0; if(modelMesh){ const c=modelMesh.geometry.boundingBox.getCenter(new THREE.Vector3()); cx=c.x; cy=c.y; }
+  /* new text starts a bit smaller and above the current one, so both are visible straight away */
+  f.height=String(Math.max(3,Math.round(h*0.6*2)/2)); f.px=String(+cx.toFixed(2)); f.py=String(+((parseFloat(A.f.py)||cy)+h*0.5+f.height*0.5+3).toFixed(2)); f.rot='0';
+  layers.push({text:'',font:A.font,area:null,f}); loadLayer(layers.length-1); commit(); $('names').focus();
+  say(`Text ${layers.length} added above. Type it, then set its own size and use Click to place or Pick name area.`,'ok'); }
+
+/* ---------- clear plate: take the model and texts off, keep saved models and fonts ---------- */
+function emptyPlate(){ cur=null; LS.set('model','__empty'); if(pickMode) setPick(null);
+  if(modelMesh){ scene.remove(modelMesh); modelMesh=null; } area=null; drawArea(); refreshModels();
+  $('modelInfo').textContent=''; $('legendModel').textContent='Empty plate';
+  controls.target.set(0,0,0); camera.position.set(-9,-81,96); controls.update(); }
+$('clearPlate').addEventListener('click',()=>{ if(H.timer) commit();
+  emptyPlate(); layers=[{text:'',font:$('fontSel').value,area:null,f:{...FDEF}}]; loadLayer(0);
+  viewMode='3d'; markView(); commit(); say('Plate cleared. Pick a model from the list or add one to start a new project. Ctrl+Z brings the last one back.','ok'); });
 FIELDS.forEach(id=>$(id).addEventListener('input',()=>{ if(id==='height') heightEdited=true; rebuild(); commitSoon(); }));
 $('fontSel').addEventListener('change',()=>{rememberFont();rebuild();commit();});
 
@@ -688,7 +747,7 @@ function fitLimit(r){ const hEl=$('height'), wEl=$('nameW'), hint=$('fitHint'); 
   if(heightEdited&&P.height>mx+1e-6&&mx>0){ heightEdited=false; widthKeyAt=0; hEl.value=mx; rebuild(); commitSoon(); return; }
   heightEdited=false;
   const maxed=P.height>=mx-1e-6; hEl.classList.toggle('maxed',maxed); wEl.classList.toggle('maxed',maxed);
-  hint.hidden=!maxed; if(maxed) hint.textContent=`Max ${mx} mm: the largest that fits ${area?'the name area':'the max width'}`+(names.length>1?` (for ${names[pv]})`:'')+'.'; }
+  hint.hidden=!maxed; if(maxed) hint.textContent=`Max ${mx} mm: the largest that fits ${area?'the name area':'the max width'}`+(names.length>1?` (for ${jobText(active,pv)})`:'')+'.'; }
 $('nameW').addEventListener('keydown',e=>{ if(e.key.length===1||e.key==='Backspace'||e.key==='Delete') widthKeyAt=Date.now(); else if(e.key==='ArrowUp'||e.key==='ArrowDown') widthKeyAt=0; });
 $('nameW').addEventListener('input',()=>{ const W=parseFloat($('nameW').value); if(!(W>0)||!lastR||!lastR.w) return;
   $('height').value=+(lastR.cap*W/lastR.w).toFixed(2); heightEdited=true; rebuild(); commitSoon(); });
@@ -732,7 +791,7 @@ function drawGuides(){ clearGuides(); if(viewMode!=='side'||!textMesh||!lastChec
     const l=new THREE.Line(g,dash?new THREE.LineDashedMaterial({color:col,dashSize:1,gapSize:.7,depthTest:false}):new THREE.LineBasicMaterial({color:col,depthTest:false}));
     if(dash) l.computeLineDistances(); l.renderOrder=10; scene.add(l); guides.push(l); };
   line(lastCheck.z0,0x1E9E5A,false); line(lastCheck.z0+lastCheck.depth,0xE0218A,false); if(lastCheck.border) line(lastCheck.rim,0xD4A63A,true); }
-function setView(v){ if(document.body.dataset.mode==='kc'){ kcView(v); return; } viewMode=v; markView(); const bb=modelMesh.geometry.boundingBox, c=bb.getCenter(new THREE.Vector3()), sz=bb.getSize(new THREE.Vector3()), r=Math.max(sz.x,sz.y,10);
+function setView(v){ if(document.body.dataset.mode==='kc'){ kcView(v); return; } viewMode=v; markView(); if(!modelMesh) return; const bb=modelMesh.geometry.boundingBox, c=bb.getCenter(new THREE.Vector3()), sz=bb.getSize(new THREE.Vector3()), r=Math.max(sz.x,sz.y,10);
   if(v==='3d'){ controls.target.copy(c); camera.position.set(c.x-r*0.15,c.y-r*1.35,c.z+r*1.6); }
   else if(v==='top'){ controls.target.copy(c); camera.position.set(c.x,c.y-r*0.002,c.z+r*2.7); }
   else { const tb=textMesh?textMesh.geometry.boundingBox:bb, tc=tb.getCenter(new THREE.Vector3()), w=Math.max(tb.max.x-tb.min.x,12);
@@ -744,17 +803,15 @@ $('sideBtn').addEventListener('click',()=>setView(viewMode==='side'?'3d':'side')
 
 /* ---------- undo / redo (whole-app history, not just typing) ---------- */
 const H={stack:[],i:-1,lock:false,timer:null};
-function snap(){ return {model:cur,names:$('names').value,font:$('fontSel').value,area:area?{...area}:null,f:Object.fromEntries(FIELDS.map(k=>[k,$(k).value]))}; }
+function snap(){ saveActive(); return {model:cur,active,layers:JSON.parse(JSON.stringify(layers))}; }
 function updUndo(){ $('undo').disabled=H.i<=0; $('redo').disabled=H.i>=H.stack.length-1; }
 function commit(){ if(H.lock) return; clearTimeout(H.timer); H.timer=null; const s=snap();
   if(H.i>=0&&JSON.stringify(H.stack[H.i])===JSON.stringify(s)) return;
   H.stack.length=H.i+1; H.stack.push(s); if(H.stack.length>200) H.stack.shift(); H.i=H.stack.length-1; updUndo(); }
 function commitSoon(){ if(H.lock) return; clearTimeout(H.timer); H.timer=setTimeout(commit,600); }
 function restore(s){ H.lock=true;
-  try{ if(s.model!==cur&&models.has(s.model)) selectModel(s.model);
-    $('names').value=s.names; if([...$('fontSel').options].some(o=>o.value===s.font)){ $('fontSel').value=s.font; rememberFont(); }
-    area=s.area?{...s.area}:null; for(const k of FIELDS) $(k).value=s.f[k];
-    setPick(null); parseNames(); drawArea(); updateBtn(); rebuild(); }
+  try{ if(s.model!==cur){ if(!s.model) emptyPlate(); else if(models.has(s.model)) selectModel(s.model); }
+    layers=JSON.parse(JSON.stringify(s.layers)); loadLayer(Math.min(s.active,layers.length-1)); }
   finally{ H.lock=false; } updUndo(); }
 function undo(){ if(H.timer) commit(); if(H.i>0){ H.i--; restore(H.stack[H.i]); say('Undone.'); } }
 function redo(){ if(H.timer) commit(); if(H.i<H.stack.length-1){ H.i++; restore(H.stack[H.i]); say('Redone.'); } }
@@ -801,6 +858,7 @@ async function build3mf(vols,title){
 function stlBytes(obj){ const dv=exporter.parse(obj,{binary:true}); return new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength); }
 const clean=s=>s.replace(/\s*\/\s*/g,' ').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'name';
 $('export').addEventListener('click',async()=>{
+  if(!cur){ say('Pick a model first.','err'); return; }
   if(!names.length){ say('Add at least one name first.','err'); return; }
   say('Building files…'); await new Promise(r=>setTimeout(r,30));
   const m=models.get(cur); const base=clean(m.name);
@@ -809,11 +867,15 @@ $('export').addEventListener('click',async()=>{
     else files.push([`${base}_tag.stl`,m.buf?new Uint8Array(m.buf):stlBytes(new THREE.Mesh(m.geom))]); }
   let partVols=null;
   if(fmt==='3mf'){ partVols=m.parts? m.parts.map((p,i)=>({name:p.file.replace(/\.stl$/i,''),geom:p.geom||loader.parse(p.buf),ext:p.ext||extFor(p.file,i)})) : [{name:base+'_tag',geom:m.geom,ext:1}]; }
-  for(const n of names){ const r=buildText(n); if(!r) continue; const tm=new THREE.Mesh(r.geom); const nm=clean(n);
-    if(sep) files.push([`${base}_${nm}_name.stl`,stlBytes(tm)]);
-    else if(fmt==='3mf') files.push([`${base}_${nm}.3mf`,await build3mf([...partVols,{name:'name_'+nm,geom:r.geom,ext:nameExt}],`${m.name} ${n}`)]);
-    else { const g=new THREE.Group(); g.add(new THREE.Mesh(m.geom)); g.add(tm); files.push([`${base}_${nm}.stl`,stlBytes(g)]); }
-    r.geom.dispose(); }
+  saveActive(); const multi=layers.length>1;
+  for(let j=0;j<names.length;j++){ const rs=[];
+    for(let i=0;i<layers.length;i++){ const tx=jobText(i,j); if(!tx) continue; const r=buildText(tx,layerCtx(i)); if(r) rs.push({i,tx,r}); }
+    if(!rs.length) continue; const nm=clean(rs.map(x=>x.tx).join(' / ')), label=rs.map(x=>x.tx).join(' ');
+    const part=x=>multi?`text${x.i+1}_${clean(x.tx)}`:'name_'+clean(x.tx);
+    if(sep) for(const x of rs) files.push([`${base}_${nm}_${multi?'text'+(x.i+1):'name'}.stl`,stlBytes(new THREE.Mesh(x.r.geom))]);
+    else if(fmt==='3mf') files.push([`${base}_${nm}.3mf`,await build3mf([...partVols,...rs.map(x=>({name:part(x),geom:x.r.geom,ext:nameExt}))],`${m.name} ${label}`)]);
+    else { const g=new THREE.Group(); g.add(new THREE.Mesh(m.geom)); for(const x of rs) g.add(new THREE.Mesh(x.r.geom)); files.push([`${base}_${nm}.stl`,stlBytes(g)]); }
+    for(const x of rs) x.r.geom.dispose(); }
   if(!files.length){ say('None of the names had printable letters.','err'); return; }
   if(IN_ARTIFACT){
     if(!dl){ say('Downloads are not available in this view.','err'); return; }
@@ -1013,7 +1075,7 @@ function setMode(m){ if(m==='kc'&&!CL){ say('The keychain builder needs internet
 kc$('modeNameBtn').addEventListener('click',()=>setMode('name'));
 kc$('modeKcBtn').addEventListener('click',()=>setMode('kc'));
 
-parseNames(); refreshModels(); selectModel(cur); updateBtn();
+layers=[uiLayer()]; renderLayerBar(); parseNames(); refreshModels(); if(cur) selectModel(cur); else { emptyPlate(); rebuild(); commit(); } updateBtn();
 setMode(LS.get('mode','name')==='kc'?'kc':'name');
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{});}</script></body></html>
